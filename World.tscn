@@ -1,0 +1,85 @@
+[gd_scene format=3 uid="uid://cocecrnogsrky"]
+
+[ext_resource type="PackedScene" uid="uid://cpfo00q3j184l" path="res://Portals/Portal.tscn" id="4_e3ihv"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_d3qqd"]
+sky_horizon_color = Color(0.64625, 0.65575, 0.67075, 1)
+ground_horizon_color = Color(0.64625, 0.65575, 0.67075, 1)
+
+[sub_resource type="Sky" id="Sky_lg4ok"]
+sky_material = SubResource("ProceduralSkyMaterial_d3qqd")
+
+[sub_resource type="Environment" id="Environment_hi5kn"]
+background_mode = 2
+sky = SubResource("Sky_lg4ok")
+tonemap_mode = 2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_i83ly"]
+albedo_color = Color(0, 0.729412, 1, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_trgb1"]
+albedo_color = Color(1, 0, 0.176471, 1)
+
+[node name="World" type="Node3D" unique_id=1333718228]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=335564383]
+environment = SubResource("Environment_hi5kn")
+
+[node name="Portal1" type="Node3D" parent="." unique_id=164843834]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, -5.479528, -27)
+
+[node name="CSGBox3D" type="CSGBox3D" parent="Portal1" unique_id=171094300]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -3, 0)
+use_collision = true
+size = Vector3(8, 3, 8)
+
+[node name="CSGBox3D2" type="CSGBox3D" parent="Portal1" unique_id=1916646517]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
+material_overlay = SubResource("StandardMaterial3D_i83ly")
+use_collision = true
+size = Vector3(6, 8, 2)
+
+[node name="CSGBox3D3" type="CSGBox3D" parent="Portal1/CSGBox3D2" unique_id=1995459205]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0.25)
+operation = 2
+use_collision = true
+size = Vector3(5, 7.5, 3.5)
+
+[node name="Portal" parent="Portal1" unique_id=1053880888 node_paths=PackedStringArray("other_portal") instance=ExtResource("4_e3ihv")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+other_portal = NodePath("../../Portal2/Portal")
+cull_layer = 3
+size = Vector2(5, 7.5)
+
+[node name="Portal2" type="Node3D" parent="." unique_id=4298741]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 13, -5.427559, -27)
+
+[node name="CSGBox3D" type="CSGBox3D" parent="Portal2" unique_id=25878513]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -3, 0)
+use_collision = true
+size = Vector3(8, 3, 8)
+
+[node name="CSGBox3D2" type="CSGBox3D" parent="Portal2" unique_id=1632421573]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
+material_overlay = SubResource("StandardMaterial3D_trgb1")
+use_collision = true
+size = Vector3(6, 8, 2)
+
+[node name="CSGBox3D3" type="CSGBox3D" parent="Portal2/CSGBox3D2" unique_id=2130689144]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0.25)
+operation = 2
+use_collision = true
+size = Vector3(5, 7.5, 3.5)
+
+[node name="Portal" parent="Portal2" unique_id=96590157 node_paths=PackedStringArray("other_portal") instance=ExtResource("4_e3ihv")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+other_portal = NodePath("../../Portal1/Portal")
+size = Vector2(5, 7.5)
+
+[node name="MultiplayerSpawner" type="MultiplayerSpawner" parent="." unique_id=339655766]
+_spawnable_scenes = PackedStringArray("uid://bixl2bghc80tt")
+spawn_path = NodePath("..")
+
+[node name="CSGBox3D" type="CSGBox3D" parent="." unique_id=515970679]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.193611, -7.0559063, -2.1271362)
+size = Vector3(109.40088, 1, 73.91565)
