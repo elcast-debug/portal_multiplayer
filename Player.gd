@@ -43,20 +43,7 @@ func findByClass(node: Node, className : String, result : Array) -> void:
 		findByClass(child, className, result)
 
 func _enter_tree():
-	if is_multiplayer_authority():
-		camera = Camera3D.new()
-		$CameraPos.add_child(camera)
-		
-		# Make player invisible for our own camera
-		var visual_instance_objs : Array[VisualInstance3D] = []
-		findByClass(self, "VisualInstance3D", visual_instance_objs)
-		# set all VisualInstance3d layers in this object to only 2
-		for obj in visual_instance_objs:
-			obj.set_layer_mask_value(1, false)
-			obj.set_layer_mask_value(2, true)
-		camera.set_cull_mask_value(2, false)
-		# set camera layers to all except 2
-		camera.set_cull_mask_value(2, false)
+	pass
 		
 func _ready():
 	position = target_pos
@@ -280,17 +267,25 @@ func _physics_process(delta):
 var _mp_sync: MultiplayerSynchronizer = null
 
 func _setup_multiplayer_sync():
-	_mp_sync = MultiplayerSynchronizer.new()
-	_mp_sync.name = "MultiplayerSynchronizer"
-	# Only sync when we are NOT the authority (others receive our position)
-	add_child(_mp_sync)
-	
-	var replication_config = SceneReplicationConfig.new()
-	replication_config.add_property(".:position")
-	replication_config.add_property(".:rotation")
-	replication_config.add_property(".:target_pos")
-	replication_config.add_property(".:target_dir")
-	replication_config.add_property(".:sync_velocity")
-	replication_config.add_property(".:is_sprinting")
-	_mp_sync.replication_config = replication_config
-	_mp_sync.replication_interval = 0.033  # ~30Hz sync rate
+	# Runtime synchronizer disabled in this patch; spawning/camera authority is handled explicitly.
+	# Movement is still driven by authority variables already present in the script.
+	return
+
+
+func _setup_local_camera():
+	if is_multiplayer_authority():
+		if camera == null:
+			camera = Camera3D.new()
+			camera.name = "LocalCamera"
+			$CameraPos.add_child(camera)
+		camera.current = true
+		camera.set_cull_mask_value(2, false)
+		var visual_instance_objs : Array[VisualInstance3D] = []
+		findByClass(self, "VisualInstance3D", visual_instance_objs)
+		for obj in visual_instance_objs:
+			obj.set_layer_mask_value(1, false)
+			obj.set_layer_mask_value(2, true)
+	else:
+		var existing = $CameraPos.get_node_or_null("LocalCamera")
+		if existing:
+			existing.current = false

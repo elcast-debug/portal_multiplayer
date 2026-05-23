@@ -1,16 +1,11 @@
 extends Node
 
-# ── Configuration ──────────────────────────────────────────────────────────────
-const SERVER_PORT   = 7777
-const MAX_PLAYERS   = 16
-const SERVER_ADDRESS = "127.0.0.1"   # ← change to your server's public IP
-# ───────────────────────────────────────────────────────────────────────────────
+const SERVER_PORT = 7777
+const MAX_PLAYERS = 16
+const SERVER_ADDRESS = "127.0.0.1"
 
-var players      = {}   # peer_id (int) → Player node
-var _pending_ids = []   # peer ids that arrived before World was ready
+var players: Dictionary = {}
 var player_scene = preload("res://Player.tscn")
-
-# Cached reference set once World node is confirmed in the tree
 var _world: Node3D = null
 
 func _ready():
@@ -20,23 +15,24 @@ func _ready():
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
+	await get_tree().process_frame
+	_cache_world()
+
 	if OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless":
-		# Wait one frame so that the main scene (World.tscn) is fully in the tree
-		await get_tree().process_frame
-		_cache_world()
 		start_server()
+	elif OS.has_feature("server"):
+		start_server()
+		await get_tree().create_timer(0.2).timeout
+		connect_to_server(SERVER_ADDRESS)
 	else:
-		await get_tree().create_timer(0.3).timeout
+		await get_tree().create_timer(0.2).timeout
 		connect_to_server(SERVER_ADDRESS)
 
-# ── World reference helper ─────────────────────────────────────────────────────
 func _cache_world() -> void:
-	# Try group first, then fall back to direct path
 	_world = get_tree().get_first_node_in_group("world")
 	if not _world:
 		_world = get_node_or_null("/root/World")
 	if not _world:
-		# Last resort: iterate root children
 		for child in get_tree().root.get_children():
 			if child.name == "World":
 				_world = child
@@ -44,89 +40,113 @@ func _cache_world() -> void:
 	if _world:
 		print("[SERVER] World node found: ", _world.get_path())
 	else:
-		push_error("[SERVER] World node NOT found – will retry on next spawn")
+		push_error("[SERVER] World node not found")
 
 func _get_world() -> Node3D:
 	if not is_instance_valid(_world):
 		_cache_world()
 	return _world
 
-# ── Networking ─────────────────────────────────────────────────────────────────
 func start_server() -> void:
 	print("[SERVER] Starting dedicated server on port ", SERVER_PORT)
-	var peer = ENetMultiplayerPeer.new()
-	var err = peer.create_server(SERVER_PORT, MAX_PLAYERS)
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(SERVER_PORT, MAX_PLAYERS)
 	if err != OK:
 		push_error("[SERVER] Failed to start server: " + str(err))
 		return
 	multiplayer.multiplayer_peer = peer
 	print("[SERVER] Server started. Waiting for connections...")
+	# Spawn host player if this is a listen server (non-headless)
+	if not (OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless"):
+		call_deferred("_spawn_player_for_all", 1)
 
 func connect_to_server(address: String) -> void:
 	print("[CLIENT] Connecting to ", address, ":", SERVER_PORT)
-	var peer = ENetMultiplayerPeer.new()
-	var err = peer.create_client(address, SERVER_PORT)
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(address, SERVER_PORT)
 	if err != OK:
 		push_error("[CLIENT] Failed to create client: " + str(err))
 		return
 	multiplayer.multiplayer_peer = peer
 
-# ── Multiplayer callbacks ──────────────────────────────────────────────────────
 func _on_peer_connected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	print("[SERVER] Peer connected: ", id)
-	_spawn_player(id)
+	_spawn_player_for_all(id)
 
 func _on_peer_disconnected(id: int) -> void:
 	print("[SERVER/CLIENT] Peer disconnected: ", id)
 	if multiplayer.is_server():
-		_despawn_player(id)
+		rpc("_despawn_player_remote", id)
+		_despawn_player_local(id)
 
 func _on_connected_to_server() -> void:
 	print("[CLIENT] Connected! My peer ID: ", multiplayer.get_unique_id())
 
 func _on_connection_failed() -> void:
-	push_error("[CLIENT] Connection failed. Retrying in 3 s…")
+	push_error("[CLIENT] Connection failed. Retrying in 3 s...")
 	await get_tree().create_timer(3.0).timeout
 	connect_to_server(SERVER_ADDRESS)
 
 func _on_server_disconnected() -> void:
-	push_error("[CLIENT] Server disconnected. Retrying in 3 s…")
+	push_error("[CLIENT] Server disconnected. Retrying in 3 s...")
 	multiplayer.multiplayer_peer = null
 	await get_tree().create_timer(3.0).timeout
 	connect_to_server(SERVER_ADDRESS)
 
-# ── Player spawning ────────────────────────────────────────────────────────────
-func _spawn_player(peer_id: int) -> void:
+func _spawn_player_for_all(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
+	_spawn_player_local(peer_id)
+	rpc("_spawn_player_remote", peer_id)
 
-	var world = _get_world()
+func _spawn_player_local(peer_id: int) -> void:
+	var world := _get_world()
 	if not world:
-		# World still not ready – retry next frame
-		push_error("[SERVER] World not ready for peer %d, retrying next frame…" % peer_id)
-		await get_tree().process_frame
-		_spawn_player(peer_id)
+		push_error("[SERVER] World not ready for peer %d" % peer_id)
 		return
-
-	# Avoid double-spawning
-	if peer_id in players:
+	if players.has(peer_id) and is_instance_valid(players[peer_id]):
 		return
-
 	var player = player_scene.instantiate()
-	player.name   = str(peer_id)
-
-	var spawn_index        = players.size()
-	player.target_pos      = Vector3(spawn_index * 2.0, 4.0, 0.0)
-
+	player.name = str(peer_id)
+	var spawn_index := players.size()
+	var spawn_pos := Vector3(spawn_index * 2.0, 4.0, 0.0)
+	player.target_pos = spawn_pos
+	player.position = spawn_pos
 	player.set_multiplayer_authority(peer_id)
-	world.add_child(player, true)
+	world.add_child(player)
 	players[peer_id] = player
 	print("[SERVER] Spawned player for peer %d at %s" % [peer_id, player.target_pos])
 
-func _despawn_player(peer_id: int) -> void:
-	if peer_id in players:
+@rpc("authority", "call_remote", "reliable")
+func _spawn_player_remote(peer_id: int) -> void:
+	var world := _get_world()
+	if not world:
+		await get_tree().process_frame
+		world = _get_world()
+	if not world:
+		push_error("[CLIENT] World not ready for peer %d" % peer_id)
+		return
+	if players.has(peer_id) and is_instance_valid(players[peer_id]):
+		return
+	var player = player_scene.instantiate()
+	player.name = str(peer_id)
+	var spawn_index := players.size()
+	var spawn_pos := Vector3(spawn_index * 2.0, 4.0, 0.0)
+	player.target_pos = spawn_pos
+	player.position = spawn_pos
+	player.set_multiplayer_authority(peer_id)
+	world.add_child(player)
+	players[peer_id] = player
+	print("[CLIENT] Spawned replicated player for peer %d" % peer_id)
+
+@rpc("authority", "call_remote", "reliable")
+func _despawn_player_remote(peer_id: int) -> void:
+	_despawn_player_local(peer_id)
+
+func _despawn_player_local(peer_id: int) -> void:
+	if players.has(peer_id):
 		if is_instance_valid(players[peer_id]):
 			players[peer_id].queue_free()
 		players.erase(peer_id)
