@@ -77,5 +77,6 @@ other_portal = NodePath("../../Portal1/Portal")
 size = Vector2(5, 7.5)
 
 [node name="CSGBox3D" type="CSGBox3D" parent="." unique_id=515970679]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.193611, -7.0559063, -2.1271362)
-size = Vector3(109.40088, 1, 73.91565)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.193611, -7.0559063, 13.183304)
+use_collision = true
+size = Vector3(109.40088, 1, 197.686)

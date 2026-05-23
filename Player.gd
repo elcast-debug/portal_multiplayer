@@ -51,6 +51,8 @@ func _ready():
 	_setup_local_camera()
 	if is_multiplayer_authority():
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	else:
+		_show_world_model()
 
 	# Setup MultiplayerSynchronizer for position/rotation sync
 	_setup_multiplayer_sync()
@@ -255,6 +257,7 @@ func _setup_local_camera():
 	if not has_node("CameraPos"):
 		return
 	if not is_multiplayer_authority():
+		_show_world_model()
 		var existing_remote = $CameraPos.get_node_or_null("LocalCamera")
 		if existing_remote:
 			existing_remote.current = false
@@ -265,9 +268,10 @@ func _setup_local_camera():
 		camera = Camera3D.new()
 		camera.name = "LocalCamera"
 		$CameraPos.add_child(camera)
+	camera.position = Vector3(0, 0, 0.08)
 	camera.current = true
 	camera.make_current()
-	camera.set_cull_mask_value(2, false)
+	_hide_world_model_for_owner()
 
 func _ensure_local_camera():
 	if not is_multiplayer_authority():
@@ -283,3 +287,25 @@ func _send_network_state():
 	if gm == null:
 		return
 	gm.rpc_id(1, "_receive_player_state", multiplayer.get_unique_id(), position, rotation.y, velocity, is_sprinting)
+
+
+func _collect_visuals() -> Array[VisualInstance3D]:
+	var visuals : Array[VisualInstance3D] = []
+	findByClass(self, "VisualInstance3D", visuals)
+	return visuals
+
+func _hide_world_model_for_owner():
+	var visuals = _collect_visuals()
+	for obj in visuals:
+		if camera != null and (obj == camera or camera.is_ancestor_of(obj)):
+			continue
+		obj.visible = false
+		if obj is GeometryInstance3D:
+			obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+func _show_world_model():
+	var visuals = _collect_visuals()
+	for obj in visuals:
+		obj.visible = true
+		if obj is GeometryInstance3D:
+			obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
