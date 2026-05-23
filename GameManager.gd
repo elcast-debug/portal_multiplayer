@@ -151,3 +151,43 @@ func _despawn_player_local(peer_id: int) -> void:
 			players[peer_id].queue_free()
 		players.erase(peer_id)
 		print("[SERVER] Despawned player for peer ", peer_id)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _receive_player_state(peer_id: int, pos: Vector3, rot_y: float, vel: Vector3, sprinting: bool) -> void:
+	if multiplayer.is_server():
+		if players.has(peer_id) and is_instance_valid(players[peer_id]):
+			var player = players[peer_id]
+			player.target_pos = pos
+			player.position = pos
+			player.target_dir = rot_y
+			player.rotation.y = rot_y
+			player.sync_velocity = vel
+			player.is_sprinting = sprinting
+		rpc("_apply_remote_player_state", peer_id, pos, rot_y, vel, sprinting)
+		return
+	if not players.has(peer_id):
+		return
+	var player = players[peer_id]
+	if not is_instance_valid(player):
+		return
+	if player.is_multiplayer_authority():
+		return
+	player.target_pos = pos
+	player.target_dir = rot_y
+	player.sync_velocity = vel
+	player.is_sprinting = sprinting
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _apply_remote_player_state(peer_id: int, pos: Vector3, rot_y: float, vel: Vector3, sprinting: bool) -> void:
+	if not players.has(peer_id):
+		return
+	var player = players[peer_id]
+	if not is_instance_valid(player):
+		return
+	if player.is_multiplayer_authority():
+		return
+	player.target_pos = pos
+	player.target_dir = rot_y
+	player.sync_velocity = vel
+	player.is_sprinting = sprinting

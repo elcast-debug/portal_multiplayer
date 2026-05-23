@@ -48,7 +48,9 @@ func _enter_tree():
 func _ready():
 	position = target_pos
 	rotation.y = target_dir
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	_setup_local_camera()
+	if is_multiplayer_authority():
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	# Setup MultiplayerSynchronizer for position/rotation sync
 	_setup_multiplayer_sync()
@@ -234,6 +236,7 @@ func _physics_process(delta):
 		target_pos = position
 		target_dir = rotation.y
 		sync_velocity = velocity
+		_send_network_state()
 		_juice_camera(delta)
 	else:
 		position = target_pos
@@ -265,14 +268,18 @@ func _setup_local_camera():
 	camera.current = true
 	camera.make_current()
 	camera.set_cull_mask_value(2, false)
-	var visual_instance_objs : Array[VisualInstance3D] = []
-	findByClass(self, "VisualInstance3D", visual_instance_objs)
-	for obj in visual_instance_objs:
-		obj.set_layer_mask_value(1, false)
-		obj.set_layer_mask_value(2, true)
 
 func _ensure_local_camera():
 	if not is_multiplayer_authority():
 		return
 	if camera == null or not is_instance_valid(camera) or not camera.is_inside_tree():
 		_setup_local_camera()
+
+
+func _send_network_state():
+	if not is_multiplayer_authority():
+		return
+	var gm = get_node_or_null("/root/GameManager")
+	if gm == null:
+		return
+	gm.rpc_id(1, "_receive_player_state", multiplayer.get_unique_id(), position, rotation.y, velocity, is_sprinting)
