@@ -55,10 +55,15 @@ func _ready():
 
 	
 func _unhandled_input(event):
-	if event is InputEventMouseMotion and is_multiplayer_authority() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if not is_multiplayer_authority():
+		return
+	if head == null or not is_instance_valid(head):
+		return
+	_ensure_local_camera()
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * SENSITIVITY)
-		camera.rotate_x(-event.relative.y * SENSITIVITY)
-		camera.rotation.x = clamp(camera.rotation.x, deg_to_rad(-90), deg_to_rad(90))
+		head.rotate_x(-event.relative.y * SENSITIVITY)
+		head.rotation.x = clamp(head.rotation.x, deg_to_rad(-89), deg_to_rad(89))
 
 var _portal_tracking_us = null
 func _on_portal_tracking_enter(portal):
@@ -84,15 +89,13 @@ func _move_self_to_other_portal():
 	self.global_transform = _portal_tracking_us.other_portal.global_transform * rel_to_cur_portal
 
 func _juice_camera(delta):
-	# Head bob
+	if camera == null or not is_instance_valid(camera):
+		return
 	t_bob += delta * velocity.length() * float(is_on_floor())
 	camera.transform.origin = _headbob(t_bob)
-	
-	# FOV
 	var velocity_clamped = clamp(velocity.length(), 0.5, SPRINT_SPEED * 2)
 	var target_fov = BASE_FOV + FOV_CHANGE * velocity_clamped
 	camera.fov = lerp(camera.fov, target_fov, delta * 8.0)
-	
 func _headbob(time) -> Vector3:
 	var pos = Vector3.ZERO
 	pos.y = sin(time * BOB_FREQ) * BOB_AMP
@@ -195,11 +198,9 @@ var _cur_phys_frame = 0
 var _last_frame_was_on_floor = -coyote_time_frames_grace - 1
 func _physics_process(delta):
 	if is_multiplayer_authority():
-		# Add the gravity.
+		_ensure_local_camera()
 		if not is_on_floor():
 			velocity.y -= gravity * delta
-			
-		# Handle Jump.
 		_cur_phys_frame = _cur_phys_frame + 1
 		if is_on_floor():
 			_last_frame_was_on_floor = _cur_phys_frame
@@ -207,17 +208,12 @@ func _physics_process(delta):
 			and (is_on_floor() or _snapped_to_stairs_last_frame
 			or _cur_phys_frame - _last_frame_was_on_floor < coyote_time_frames_grace)):
 			velocity.y = JUMP_VELOCITY
-			
-		# Handle Sprint.
 		if Input.is_action_pressed("sprint"):
 			speed = SPRINT_SPEED
 			is_sprinting = true
 		else:
 			speed = WALK_SPEED
 			is_sprinting = false
-		
-	if is_multiplayer_authority():
-		# Get the input direction and handle the movement/deceleration.
 		var input_dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		var direction = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 		if is_on_floor():
@@ -230,41 +226,21 @@ func _physics_process(delta):
 		else:
 			velocity.x = lerp(velocity.x, direction.x * speed, delta * 3.0)
 			velocity.z = lerp(velocity.z, direction.z * speed, delta * 3.0)
-	else:
-		if (target_pos - position).length() >= MOVE_WAS_TELEPORT_THRESHOLD and _check_if_teleport_was_teleport_to_other_portal(target_pos):
-			# Continue moving player smoothly at expected speed as they go through portal
-			# Without this, the teleport code in the Portal will cause a teleport to trigger and
-			# force move the player to the latest position
-			_move_self_to_other_portal()
-		# stairs handling
-		if sync_velocity.y == 0 and position.y != target_pos.y:
-			position.y = target_pos.y
-		var move_vec = target_pos - position
-		rotation.y = target_dir
-		
-		if move_vec.length() < MOVE_WAS_TELEPORT_THRESHOLD:
-			if move_vec.length() > 0:
-				var move_this_frame = move_vec.normalized() * delta * sync_velocity.length()
-				if move_this_frame.length() >= move_vec.length() or move_this_frame.length() == 0:
-					position = target_pos
-				else:
-					position += move_this_frame
-				last_move_time = Time.get_ticks_msec()
-		else:
-			position = target_pos
-			
-	_update_animations()
-	
-	if is_multiplayer_authority():
 		_rotate_step_up_separation_ray()
 		move_and_slide()
+		if (position - target_pos).length() >= MOVE_WAS_TELEPORT_THRESHOLD and _check_if_teleport_was_teleport_to_other_portal(position):
+			_move_self_to_other_portal()
 		_snap_down_to_stairs_check()
-		_juice_camera(delta)
 		target_pos = position
 		target_dir = rotation.y
 		sync_velocity = velocity
-
-var _mp_sync: MultiplayerSynchronizer = null
+		_juice_camera(delta)
+	else:
+		position = target_pos
+		rotation.y = target_dir
+		velocity = sync_velocity
+		move_and_slide()
+	_update_animations()
 
 func _setup_multiplayer_sync():
 	# Runtime synchronizer disabled in this patch; spawning/camera authority is handled explicitly.
@@ -273,19 +249,30 @@ func _setup_multiplayer_sync():
 
 
 func _setup_local_camera():
-	if is_multiplayer_authority():
-		if camera == null:
-			camera = Camera3D.new()
-			camera.name = "LocalCamera"
-			$CameraPos.add_child(camera)
-		camera.current = true
-		camera.set_cull_mask_value(2, false)
-		var visual_instance_objs : Array[VisualInstance3D] = []
-		findByClass(self, "VisualInstance3D", visual_instance_objs)
-		for obj in visual_instance_objs:
-			obj.set_layer_mask_value(1, false)
-			obj.set_layer_mask_value(2, true)
-	else:
-		var existing = $CameraPos.get_node_or_null("LocalCamera")
-		if existing:
-			existing.current = false
+	if not has_node("CameraPos"):
+		return
+	if not is_multiplayer_authority():
+		var existing_remote = $CameraPos.get_node_or_null("LocalCamera")
+		if existing_remote:
+			existing_remote.current = false
+		return
+	if camera == null or not is_instance_valid(camera):
+		camera = $CameraPos.get_node_or_null("LocalCamera")
+	if camera == null or not is_instance_valid(camera):
+		camera = Camera3D.new()
+		camera.name = "LocalCamera"
+		$CameraPos.add_child(camera)
+	camera.current = true
+	camera.make_current()
+	camera.set_cull_mask_value(2, false)
+	var visual_instance_objs : Array[VisualInstance3D] = []
+	findByClass(self, "VisualInstance3D", visual_instance_objs)
+	for obj in visual_instance_objs:
+		obj.set_layer_mask_value(1, false)
+		obj.set_layer_mask_value(2, true)
+
+func _ensure_local_camera():
+	if not is_multiplayer_authority():
+		return
+	if camera == null or not is_instance_valid(camera) or not camera.is_inside_tree():
+		_setup_local_camera()
